@@ -59,6 +59,7 @@ std::string kindLabel(CritterKind kind) {
         case CritterKind::Normal:  return "NORMAL";
         case CritterKind::Armored: return "ARMORED";
         case CritterKind::Fast:    return "FAST";
+        case CritterKind::Boss:    return "BOSS";
     }
     return "?";
 }
@@ -114,8 +115,9 @@ void TowerStrategyDriver::run() const {
                     window.close();
                 } else if (event.key.code == sf::Keyboard::S && selected >= 0) {
                     towers[static_cast<std::size_t>(selected)]->cycleStrategies();
-                    std::cout << "Tower " << selected << " -> "
-                              << towers[static_cast<std::size_t>(selected)]->getStrategy() << "\n";
+                    // operator<< for Tower (Tower.h) prints the tower with its new strategy.
+                    std::cout << "Tower " << selected << ": "
+                              << *towers[static_cast<std::size_t>(selected)] << "\n";
                 } else if (event.key.code == sf::Keyboard::Left) {
                     selected = (selected + static_cast<int>(towers.size()) - 1) %
                                static_cast<int>(towers.size());

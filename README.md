@@ -11,13 +11,14 @@ Working in this delivery:
   `Map::isValid()` checks the map rules. One critter per path cell.
 - **Game:** starting currency, wave-based play started by the player, critters that get
   stronger every wave, game over when too many critters reach the exit (hearts).
-- **Towers:** three kinds (direct, area damage, slowing) with different costs; buy, place on
+- **Towers:** four kinds (direct, area damage, slowing, sniper) with different costs; buy, place on
   scenery, upgrade and sell; each tower detects, selects and shoots critters in range.
-- **Critters:** three kinds, coins for each kill, coins stolen at the exit.
+- **Critters:** four kinds, including a **Boss** from wave 5; coins for each kill, coins stolen at the exit.
+- **Inspecting characteristics:** the shop shows every tower kind's stats and greys out the ones
+  the player cannot afford; the sidebar shows the critters of the next wave, and the details of
+  any tower or critter clicked on the map or pointed at in the sidebar.
 
 Planned for the final delivery:
-- Inspecting characteristics: the stats of every tower kind in the shop (with the ones the
-  player cannot afford greyed out), the critters in play, and the critters of the next wave.
 - Saving and loading maps made in the editor to files.
 - Fixing a known bug with the **Overlap** option: with overlap off, the different kinds of
   critters can end up walking at the same speed, so the Fast and Armored critters lose what
@@ -86,8 +87,9 @@ few minutes; after a code change only `cmake --build build -j` is needed.
 
 `tests/tests.cpp` checks the game rules of the map, towers, critters and waves,
 including the tower, map and critter observers (Assignment 2), the critter factory,
-the targeting strategies and the tower decorators (Assignment 3)
-(271 checks). It is a separate program and does not need SFML or a screen.
+the targeting strategies and the tower decorators (Assignment 3), and the Boss critter, the
+Sniper tower and `operator<<` for towers and critters
+(296 checks). It is a separate program and does not need SFML or a screen.
 
 ```bash
 # With CMake (after building as above)
@@ -148,14 +150,23 @@ Everything is in-game menus (no console prompts):
    tower in a decorator while it runs: **U** level up, **S** splash, **B** burning, **F** freezing;
    the sidebar shows its level, power, range and effects. **R** resets the tower and critters,
    **Esc** go back. The console prints the tower after every change.
-2. **Shop** (right panel) — click Direct / Area / Slow, then click a green scenery cell to place
-3. **Select tower** — click it on the map to see its range, power and rate of fire, **Upgrade** / **Sell**.
+2. **Shop** (right panel) — one row per tower kind with its price, range, power and shots per
+   second. Scroll it with the **mouse wheel**. Click a row, then a green scenery cell to place the
+   tower. A tower the player cannot afford is greyed out and cannot be bought. Point at a row to
+   see the tower's full description in the details area.
+3. **Select tower** — click it on the map: the details area shows its level, range, power and
+   rate of fire, with **Upgrade** and **Sell**.
    **Target** changes which critter it shoots (the button shows the current strategy), and
-   **Splash** / **Burn** / **Freeze** buy a special effect for it (see *Towers* below).
-   The sidebar lists the effects the tower has.
-4. **Start Wave** — sidebar button; critters enter one per second. While a wave runs the
+   **Splash** / **Burn** / **Freeze** buy a special effect for it (see *Towers* below); the price
+   is under each button, and a bought effect says OWNED.
+   Click a **critter** on the map to see its kind, level, hit points, speed, strength, reward and
+   the coins it would steal.
+4. **Next wave** — under the hearts, one icon per critter kind with how many are coming in the next
+   wave. Point at an icon to see that kind's characteristics.
+   **Start Wave** — sidebar button; critters enter one per second. While a wave runs the
    sidebar shows how many critters are left; when it ends, the button returns for the next, harder wave.
-   Each wave starts with **3 hearts**. A critter that reaches the exit removes half a heart.
+   The game starts with **3 hearts**, and they last the whole game. A critter that reaches the exit
+   removes half a heart (a Boss a whole heart). Each completed wave gives **one heart back**, up to 5.
    At 0 hearts the game over screen offers **Play Again** or **Main Menu**.
 5. **New map** (random map) or **Restart map** (hand-built map) / **Fullscreen** — sidebar buttons (**F11** also toggles fullscreen)  
    Right-click cancels shop selection
@@ -164,7 +175,7 @@ Everything is in-game menus (no console prompts):
    only enters when the entry is free. **ON** lets critters pass through each other.
 
 The sidebar shows your **gold** (it rises when towers kill critters and drops when
-critters reach the exit), the current **wave**, and a **health bar** of 3 hearts.
+critters reach the exit), the current **wave**, and the **hearts** left (3 at the start, up to 5).
 Towers turn to face their target.
 The map scales to fill the play area (left of the sidebar).
 
@@ -225,30 +236,38 @@ Tower types:
 | Direct | 100 | 2.5 | 25 | 1.2 | Single target; +50% damage against Armored critters |
 | Area | 150 | 2.0 | 18 | 0.8 | Hits the target and every critter within 1.25 cells (+0.25 per level); splash victims take half damage |
 | Slow | 120 | 2.75 | 8 | 1.0 | Light damage and slows the target to 60% speed (stronger per level) for 1.5 s (+0.5 s per level); Fast critters are slowed 15% more |
+| Sniper | 200 | 5.0 | 60 | 0.4 | Single target; double damage against a Boss; a new Sniper aims at the *strongest* critter |
 
 ### Critters and waves
 - Every critter has **hit points**, **speed**, **level**, **reward** and **strength**,
-  and is one of three kinds: Normal, Armored (more hit points, slower) or Fast (fewer hit points, faster).
+  and is one of four kinds: Normal, Armored (more hit points, slower), Fast (fewer hit points, faster)
+  or **Boss**.
+- A **Boss** has 5 times a Normal critter's base hit points and is the slowest kind. Slows only
+  have half their effect on it (a slow to 60% speed slows it to 80%). It pays 4 times the reward,
+  is 3 points stronger, and costs a **whole heart** if it reaches the exit.
 - The **critter group generator** is called when the player clicks **Start Wave**, and
   the **critter factory** creates the wave from its number (wave *n* comes after *n − 1*
   waves were destroyed), so **every wave is harder than the one before**:
   - more critters, and tougher kinds join: wave 1 has 9 Normal critters; Fast critters join
-    from wave 2 and Armored critters from wave 3 (Normal: 8 + *n*, at most 20; Fast: 2(*n* − 1),
-    at most 12; Armored: 2(*n* − 2), at most 12);
+    from wave 2, Armored critters from wave 3 and a Boss from wave 5 (Normal: 8 + *n*, at most 20;
+    Fast: 2(*n* − 1), at most 12; Armored: 2(*n* − 2), at most 12; Boss: *n* / 5, rounded down);
   - hit points grow by 10% per wave and speed by 0.1 cells/s per wave;
   - a critter's level is the wave number, so its reward and the coins it steals grow too.
-  Fast critters enter first, then Normal, then Armored, so nobody waits behind a slower critter.
+  Fast critters enter first, then Normal, then Armored, then the Boss, so nobody waits behind a
+  slower critter.
 - Critters enter one after another at the entry, one per second, and follow the
   shortest path to the exit (`Map::findPath()`). They never move backwards.
   A critter that catches up with the one in front waits a full cell behind it, and the
   next critter only enters when the entry cell is free.
 - Towers reduce a critter's hit points; it **dies at 0**.
 - **Killing** a critter pays a reward **proportional to its level**: 5 coins per level
-  (+50% for Armored critters).
+  (+50% for Armored critters, 4 times as much for a Boss).
 - A critter that **reaches the exit steals coins** according to its **strength**:
-  3 coins per point of strength (strength = level, +1 for Fast critters).
-  It also removes **half a heart**. The player has **3 hearts at the start of each wave**.
-  At 0 hearts the run ends on the game over screen.
+  3 coins per point of strength (strength = level, +1 for Fast critters, +3 for a Boss).
+  It also removes **half a heart** (a Boss a whole heart). The player starts the game with
+  **3 hearts**; they are not refilled between waves, so the game ends once **6 critters in total**
+  (fewer with bosses) have reached the exit. Each completed wave gives one heart back, up to 5,
+  as a reward for surviving it. At 0 hearts the run ends on the game over screen.
 - The player starts with 500 coins; gold never goes below 0.
 
 ### Sources
@@ -269,9 +288,9 @@ without a window (see `tests/tests.cpp`).
 | Folder | Classes | Responsibility |
 |---|---|---|
 | `src/Map` | `Map`, `generateRandomMap()`, `makeMapExamples()`, `makePlayableMaps()`, `makeMapFromRows()`, `MapEditor` | Grid of cells, setters, tower placement, validity check, entry-to-exit path (breadth-first search); example valid/invalid maps for the demo; the hand-built maps the player can choose, written as rows of text (`E` entry, `X` exit, `.` path, `#` scenery); the editing rules of the map editor (one entry and one exit, what is missing, unused path cells). `Map` is an Observable |
-| `src/Tower` | `Tower` (abstract), `DirectDamageTower`, `AreaDamageTower`, `SlowingTower`, `TargetingStrategy` and its four strategies, `TowerDecorator` and its four decorators, `TowerObserver`, `TowerObserverDriver` | Costs, levels, upgrade/sell, detect → select → shoot. Subclasses only change the shot's effect (`fireAt()`); the tower's `TargetingStrategy` (Strategy pattern) selects the target; decorators (Decorator pattern) add levels and special effects. `Tower` is an Observable; `TowerObserverDriver` plugs in a `TowerObserver` and upgrades the tower so the view is printed again after each change |
+| `src/Tower` | `Tower` (abstract), `DirectDamageTower`, `AreaDamageTower`, `SlowingTower`, `SniperTower`, `TargetingStrategy` and its four strategies, `TowerDecorator` and its four decorators, `TowerObserver`, `TowerObserverDriver` | Costs, levels, upgrade/sell, detect → select → shoot. Subclasses only change the shot's effect (`fireAt()`); the tower's `TargetingStrategy` (Strategy pattern) selects the target; decorators (Decorator pattern) add levels and special effects; `operator<<` writes a tower as one line of text (the A3 demos print with it). `Tower` is an Observable; `TowerObserverDriver` plugs in a `TowerObserver` and upgrades the tower so the view is printed again after each change |
 | `src/Observer` | `Observable`, `Observer` | Subject/observer base. `attach` / `detach` / `notify` |
-| `src/Critter` | `Critter`, `CritterFactory`, `CritterGroupGenerator`, `CritterObserver`, `CritterObserverDriver` | Critter stats and effects; `CritterFactory` (Factory pattern) creates each critter and each wave from the wave number; the generator spawns the wave and moves it along the path, with rewards and theft. `Critter` is an Observable; `CritterObserver` prints and redraws the watched critters on every change; `CritterObserverDriver` is the Critter Observer Demo |
+| `src/Critter` | `Critter`, `CritterFactory`, `CritterGroupGenerator`, `CritterObserver`, `CritterObserverDriver` | Critter stats and effects; `operator<<` writes a critter as one line of text; `CritterFactory` (Factory pattern) creates each critter and each wave from the wave number; the generator spawns the wave and moves it along the path, with rewards and theft. `Critter` is an Observable; `CritterObserver` prints and redraws the watched critters on every change; `CritterObserverDriver` is the Critter Observer Demo |
 | `src/GUI` | `MapView`, `TowerView`, `CritterView`, `Hud`, `MapObserver`, `MapObserverDriver`, `TowerStrategyDriver`, `CritterFactoryDriver`, `TowerDecoratorDriver` | Drawing with SFML and the menus/sidebar. Views only read the game objects. `MapObserver` redraws the map in a window on every change; `MapObserverDriver` is the Map Observer demo; the other three drivers are the Assignment 3 demos |
 | `src/main.cpp` | — | Driver: runs the tower observer driver in the console, then the start menu, then each frame spawn → move → pay coins and hearts → towers shoot → draw. At 0 hearts, the game over screen |
 

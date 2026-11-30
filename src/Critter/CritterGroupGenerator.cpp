@@ -90,9 +90,10 @@ void CritterGroupGenerator::moveAlongPath(std::vector<Position> path, float dt) 
 			// Position at final tile exit
 			critter.setPosition(static_cast<float>(path.back().row),
 				static_cast<float>(path.back().col));
-			// It got through: it steals coins based on its strength, and costs half a heart.
+			// It got through: it steals coins based on its strength, and costs half a
+			// heart (a boss costs a whole heart, so it counts twice).
 			coinsStolen += critter.getCoinsStolen();
-			++crittersEscaped;
+			crittersEscaped += (critter.getKind() == CritterKind::Boss) ? 2 : 1;
 			deleteCritter(i);
 			continue;
 		}

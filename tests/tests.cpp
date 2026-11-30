@@ -1,7 +1,8 @@
 /**
  * @file tests.cpp
  * @brief Test cases for the game rules: map, towers, critters (A1), observers (A2),
- *        critter factory, targeting strategies and tower decorators (A3).
+ *        critter factory, targeting strategies and tower decorators (A3), and the
+ *        Boss critter, Sniper tower and operator<< (final project).
  *
  * Each test function checks one game rule from the assignment. The program
  * prints PASS or FAIL for every check and returns a non-zero exit code if any
@@ -25,6 +26,7 @@
 #include "Tower/AreaDamageTower.h"
 #include "Tower/DirectDamageTower.h"
 #include "Tower/SlowingTower.h"
+#include "Tower/SniperTower.h"
 #include "Tower/TargetingStrategy.h"
 #include "Tower/TowerDecorator.h"
 #include "Tower/TowerObserverDriver.h"
@@ -381,11 +383,15 @@ void testCritterFactory() {
     CHECK(fast.getMaxHitPoints() < normal.getMaxHitPoints());
     CHECK(armored.getKind() == CritterKind::Armored && armored.getMaxHitPoints() > normal.getMaxHitPoints());
     CHECK(armored.getBaseSpeed() < normal.getBaseSpeed());
+    const Critter boss = CritterFactory::createCritter(CritterKind::Boss, 1);
+    CHECK(boss.getMaxHitPoints() > 3 * armored.getMaxHitPoints());
+    CHECK(boss.getBaseSpeed() < armored.getBaseSpeed());
     CHECK(CritterFactory::createCritter(CritterKind::Normal, 0).getLevel() == 1);  // wave 0 counts as 1
 
     // Every kind gets stronger and faster from one wave to the next.
     bool kindsGrow = true;
-    for (CritterKind kind : {CritterKind::Normal, CritterKind::Fast, CritterKind::Armored}) {
+    for (CritterKind kind : {CritterKind::Normal, CritterKind::Fast, CritterKind::Armored,
+                             CritterKind::Boss}) {
         for (int wave = 1; wave < 20; ++wave) {
             const Critter now = CritterFactory::createCritter(kind, wave);
             const Critter next = CritterFactory::createCritter(kind, wave + 1);
@@ -400,6 +406,8 @@ void testCritterFactory() {
     CHECK(first.normal > 0 && first.fast == 0 && first.armored == 0);
     CHECK(CritterFactory::planWave(2).fast > 0 && CritterFactory::planWave(2).armored == 0);
     CHECK(CritterFactory::planWave(3).armored > 0);
+    CHECK(CritterFactory::planWave(4).boss == 0 && CritterFactory::planWave(5).boss == 1);
+    CHECK(CritterFactory::planWave(9).boss == 1 && CritterFactory::planWave(10).boss == 2);
 
     // Each wave is harder than the one before: at least as many critters, more hit points in total.
     bool wavesGrow = true;
@@ -417,12 +425,12 @@ void testCritterFactory() {
     }
     CHECK(wavesGrow);
 
-    // createWave() follows the plan, fastest kind first.
+    // createWave() follows the plan, fastest kind first and the boss last.
     const std::vector<Critter> wave5 = CritterFactory::createWave(5);
     const WavePlan plan5 = CritterFactory::planWave(5);
     CHECK(static_cast<int>(wave5.size()) == plan5.total());
     CHECK(wave5.front().getKind() == CritterKind::Fast);
-    CHECK(wave5.back().getKind() == CritterKind::Armored);
+    CHECK(wave5.back().getKind() == CritterKind::Boss);
     int fastCount = 0;
     for (const Critter& c : wave5) {
         fastCount += c.getKind() == CritterKind::Fast ? 1 : 0;
@@ -928,6 +936,98 @@ void testStackedDecorators() {
     CHECK(target.getHitPoints() < hpAfterShot);   // burn
 }
 
+// ------------------------------------------- Final project: Boss and Sniper
+
+void testBossCritter() {
+    std::cout << "\n[Boss] The boss is tough, slow, resists slows and costs a whole heart\n";
+    const Critter normal = CritterFactory::createCritter(CritterKind::Normal, 5);
+    Critter boss = CritterFactory::createCritter(CritterKind::Boss, 5);
+    CHECK(boss.getReward() == 4 * normal.getReward());
+    CHECK(boss.getStrength() == normal.getStrength() + 3);
+
+    // A slow to 60% speed only slows a boss to 80%.
+    boss.applySlow(0.6f, 2.f);
+    CHECK(std::fabs(boss.getSpeed() - 0.8f * boss.getBaseSpeed()) < 0.001f);
+
+    // Wave 5 ends with one boss. If only the boss gets through, the player loses
+    // a whole heart (two halves) and the boss's coins.
+    const std::vector<Position> path = makeStraightMap().findPath();
+    CritterGroupGenerator wave(5);
+    spawnAll(wave, path);
+    int toSteal = 0;
+    for (Critter* c : wave.getActiveCritterPointers()) {
+        if (c->getKind() == CritterKind::Boss) {
+            toSteal = c->getCoinsStolen();
+        } else {
+            c->takeDamage(c->getMaxHitPoints());
+        }
+    }
+    wave.collectCoinsEarned();
+    for (int i = 0; i < 60 * 60 && wave.activeCrittersLeft() > 0; ++i) {
+        wave.moveAlongPath(path, kFrame);
+    }
+    CHECK(toSteal > 0);
+    CHECK(wave.collectCoinsStolen() == toSteal);
+    CHECK(wave.collectCrittersEscaped() == 2);
+}
+
+void testSniperTower() {
+    std::cout << "\n[Sniper] Long range, slow fire, aims at the strongest, double damage to a boss\n";
+    SniperTower sniper(0, 0);
+    DirectDamageTower direct(0, 0);
+    CHECK(sniper.getTypeName() == "Sniper");
+    CHECK(sniper.getBuyCost() > direct.getBuyCost());
+    CHECK(sniper.getRange() >= 2.f * direct.getRange());  // at least twice as far
+    CHECK(sniper.getPower() > direct.getPower());
+    CHECK(sniper.getFireRate() < direct.getFireRate());
+    CHECK(sniper.getStrategy() == "STRONGEST");
+
+    // Two critters in range: the sniper shoots the one with more hit points.
+    Critter weak(CritterKind::Normal, 100, 1.f, 0, 4);
+    Critter tough(CritterKind::Normal, 300, 1.f, 0, 3);
+    weak.setPathIndex(4);
+    tough.setPathIndex(3);
+    std::vector<Critter*> critters = {&weak, &tough};
+    sniper.update(0.f, critters);
+    CHECK(weak.getHitPoints() == 100);
+    CHECK(tough.getHitPoints() == 300 - sniper.getPower());
+
+    // Against a boss the same shot does double damage.
+    SniperTower bossHunter(0, 0);
+    Critter boss(CritterKind::Boss, 1000, 0.5f, 0, 2);
+    std::vector<Critter*> bossOnly = {&boss};
+    bossHunter.update(0.f, bossOnly);
+    CHECK(boss.getHitPoints() == 1000 - 2 * bossHunter.getPower());
+
+    // Upgrades and decorators work on it like on every other tower.
+    std::unique_ptr<Tower> wrapped = std::make_unique<SniperTower>(1, 1);
+    wrapped = std::make_unique<FreezingDecorator>(std::move(wrapped));
+    wrapped = std::make_unique<LevelUpDecorator>(std::move(wrapped));
+    CHECK(wrapped->getTypeName() == "Sniper" && wrapped->getLevel() == 2);
+    CHECK(wrapped->hasEffect("FREEZE"));
+}
+
+void testStreamOperators() {
+    std::cout << "\n[operator<<] Towers and critters can be written to any stream\n";
+    std::ostringstream critterText;
+    const Critter boss = CritterFactory::createCritter(CritterKind::Boss, 5);
+    critterText << boss;
+    CHECK(critterText.str() == "Boss critter LV5: HP 750/750, speed 0.6, reward $100, steals $24");
+
+    std::ostringstream towerText;
+    std::unique_ptr<Tower> tower = std::make_unique<DirectDamageTower>(1, 3);
+    tower = std::make_unique<SplashDecorator>(std::move(tower));
+    towerText << *tower;  // a decorated tower is described through its virtual getters
+    CHECK(towerText.str() == "Direct tower LV1 at (1, 3): range 2.5, power 25, fire 1.2/s, "
+                             "target NEAREST TO EXIT, effects SPLASH");
+
+    // Writes chain, and the stream's own number format is left as it was.
+    std::ostringstream chained;
+    chained << 1.25 << " " << boss << " " << 1.25;
+    CHECK(chained.str().rfind("1.25 Boss critter", 0) == 0);
+    CHECK(chained.str().substr(chained.str().size() - 4) == "1.25");
+}
+
 }  // namespace
 
 int main() {
@@ -965,6 +1065,10 @@ int main() {
     testLevelUpDecorator();
     testEffectDecorators();
     testStackedDecorators();
+
+    testBossCritter();
+    testSniperTower();
+    testStreamOperators();
 
     std::cout << "\n" << (checks - failures) << " / " << checks << " checks passed\n";
     return failures == 0 ? 0 : 1;

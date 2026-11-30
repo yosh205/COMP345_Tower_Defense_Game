@@ -6,9 +6,12 @@
 #define Hud_h
 
 #include <SFML/Graphics.hpp>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "../Critter/Critter.h"
 #include "../Map/MapEditor.h"
 #include "../Tower/Tower.h"
 
@@ -17,14 +20,17 @@ enum class ShopSelection {
     None,    ///< Nothing selected: clicking the map selects a tower.
     Direct,  ///< Next map click places a DirectDamageTower.
     Area,    ///< Next map click places an AreaDamageTower.
-    Slow     ///< Next map click places a SlowingTower.
+    Slow,    ///< Next map click places a SlowingTower.
+    Sniper   ///< Next map click places a SniperTower.
 };
 
 /**
  * @brief All on-screen menus: map-size start screen and play HUD.
  *
- * Layout while playing: map on the left, fixed-width sidebar on the right
- * with gold, shop buttons, selected-tower upgrade/sell, and wave actions.
+ * Layout while playing: map on the left, fixed-width sidebar on the right with,
+ * from top to bottom: gold, wave and hearts; the critters of the next wave;
+ * Start Wave; a scrollable shop with every tower kind's stats; a details area
+ * (the tower or critter clicked, or what the mouse is over); and the options.
  *
  * Hud only draws and reports clicks. It does not change towers or critters
  * itself: handlePlayClick() returns an action code and main.cpp applies it.
@@ -34,8 +40,11 @@ public:
     /** @brief Width of the sidebar on the right of the window, in pixels. */
     static constexpr float kSidebarWidth = 280.f;
 
-    /** @brief Hearts the player starts each wave with. One escape removes half a heart. */
-    static constexpr int kHeartsPerWave = 3;
+    /** @brief Hearts the player starts a game with. One escape removes half a heart. */
+    static constexpr int kStartHearts = 3;
+
+    /** @brief Most hearts the player can have; each completed wave gives one back, up to this. */
+    static constexpr int kMaxHearts = 5;
 
     /** @brief Creates the HUD with a 10 x 12 map size, 500 gold and nothing selected. */
     Hud() = default;
@@ -168,10 +177,15 @@ public:
     int getGold() const;
 
     /**
-     * @brief Fills the health bar back to kHeartsPerWave hearts.
-     * Called at the start of each wave (and when a new game or map begins).
+     * @brief Sets the health back to kStartHearts hearts, for a new game or map.
+     * Hearts are NOT refilled between waves: they last the whole game.
      */
-    void refillHealth();
+    void resetHealth();
+
+    /**
+     * @brief Gives one heart back after a completed wave, up to kMaxHearts.
+     */
+    void addHeart();
 
     /**
      * @brief Removes half a heart for each critter that reached the exit.
@@ -180,7 +194,7 @@ public:
      */
     void loseHalfHearts(int escapes);
 
-    /** @return Health left, in half-hearts (6 = 3 hearts, 1 = half a heart). */
+    /** @return Health left, in half-hearts (6 = 3 hearts, 1 = half a heart). It lasts the whole game. */
     int getHealthHalves() const;
 
     /** @return True when no hearts are left and the run is over. */
@@ -205,18 +219,41 @@ public:
     void setTargetingName(const std::string& name);
 
     /**
-     * @brief Draws the sidebar: gold, wave, shop, selected tower (stats, targeting,
-     * special effects, Upgrade, Sell) and actions.
-     * @param window   The window to draw into.
-     * @param selected The selected tower, or nullptr to hide the tower section.
+     * @brief Tells the HUD where the mouse is, so it can show details of what
+     * the mouse is over (a shop row or a critter kind of the next wave).
+     * @param pos Mouse position in window pixels.
      */
-    void drawPlayHud(sf::RenderWindow& window, const Tower* selected) const;
+    void setMousePosition(sf::Vector2f pos);
+
+    /**
+     * @brief Scrolls the shop list when the mouse wheel turns over it.
+     * @param pos   Mouse position in window pixels.
+     * @param delta Wheel movement (positive = up), as given by SFML.
+     * @return True if the mouse was over the shop and the list was scrolled.
+     */
+    bool scrollShop(sf::Vector2f pos, float delta);
+
+    /**
+     * @brief Draws the sidebar: gold, wave, hearts, next wave, Start Wave, the shop,
+     * the details area and the options.
+     *
+     * The details area shows, in this order of priority: what the mouse is over in
+     * the shop or next wave; the selected tower (stats, TARGET, special effects,
+     * Upgrade, Sell); the inspected critter; the tower kind armed for placement;
+     * otherwise a hint.
+     * @param window   The window to draw into.
+     * @param selected The selected tower, or nullptr.
+     * @param critter  The critter being inspected, or nullptr.
+     */
+    void drawPlayHud(sf::RenderWindow& window, const Tower* selected,
+                     const Critter* critter) const;
 
     /**
      * @brief Handles a click inside the sidebar during play.
      * @param pos      Mouse position in window pixels.
      * @param selected The selected tower, or nullptr (Upgrade/Sell only work with one).
-     * @return Action code: "none", "buy_direct", "buy_area", "buy_slow",
+     * @return Action code: "none", "buy_direct", "buy_area", "buy_slow", "buy_sniper"
+     *         (the tower kind is armed; a kind the player cannot afford is not),
      *         "upgrade", "sell", "start_wave", "new_map", "toggle_fullscreen",
      *         "toggle_overlap", "cycle_strategy" (TARGET button), "add_splash",
      *         "add_burning", "add_freezing".
@@ -240,9 +277,25 @@ public:
 
     /**
      * @param item A tower type.
-     * @return Shop price for a tower type (matches tower buy costs).
+     * @return Shop price for a tower type (the tower's own buy cost).
      */
     static int priceOf(ShopSelection item);
+
+    /**
+     * @brief Creates a level-1 tower of a shop kind. The game uses it to place a
+     * bought tower, and the shop uses it to show each kind's stats.
+     * @param item The tower kind; ShopSelection::None gives nullptr.
+     * @param row  Row of the tower's cell.
+     * @param col  Column of the tower's cell.
+     * @return The new tower, or nullptr.
+     */
+    static std::unique_ptr<Tower> createTower(ShopSelection item, int row, int col);
+
+    /**
+     * @param tag A special effect: "SPLASH", "BURN" or "FREEZE".
+     * @return What the effect costs to add to a tower, or 0 for an unknown tag.
+     */
+    static int effectPrice(const std::string& tag);
 
     /**
      * @return True when critters may stand on the same path tile.
@@ -270,11 +323,13 @@ private:
     std::vector<std::string> mapChoices{"RANDOM"};  ///< Start menu map names; RANDOM first.
     int mapChoice = 0;            ///< Index into mapChoices.
     int gold = 500;               ///< Player's gold shown in the sidebar.
-    int healthHalves = kHeartsPerWave * 2;  ///< Health left, in half-hearts. 6 = full.
+    int healthHalves = kStartHearts * 2;  ///< Health left, in half-hearts (6 = 3 hearts).
     ShopSelection shopSelection = ShopSelection::None;  ///< Tower type armed for placement.
     bool fullscreenPreferred = false;  ///< Fullscreen option from the menu / F11.
     bool critterOverlap = false;       ///< True: critters may share a path tile.
     std::string targetingName = "NEAREST EXIT";  ///< Selected tower's strategy, shown on TARGET.
+    sf::Vector2f mousePos;        ///< Last mouse position, for hover details.
+    float shopScroll = 0.f;       ///< How far the shop list is scrolled down, in pixels.
     int wave = 0;                 ///< Wave number shown in the sidebar.
     int crittersLeft = 0;         ///< Critters of the wave still in play.
     bool waveInProgress = false;  ///< True while a wave runs.
@@ -286,10 +341,37 @@ private:
      * @param label  Text on the button.
      * @param fill   Background colour.
      * @param active True to draw a highlighted (yellow) outline.
+     * @param scale  Size of one font pixel of the label (2 by default).
      */
     void drawButton(sf::RenderWindow& window, sf::FloatRect rect,
                     const std::string& label, sf::Color fill,
-                    bool active = false) const;
+                    bool active = false, float scale = 2.f) const;
+
+    /**
+     * @brief Draws the scrollable shop: one row per tower kind with its icon, price
+     * and stats; kinds the player cannot afford are greyed out.
+     * @param window The window to draw into.
+     * @param area   Visible part of the list, in pixels; rows outside it are cut off.
+     */
+    void drawShop(sf::RenderWindow& window, sf::FloatRect area) const;
+
+    /**
+     * @brief Draws the selected tower's details: stats, TARGET, special effects,
+     * Upgrade and Sell.
+     * @param window The window to draw into.
+     * @param tower  The selected tower.
+     * @param area   The details area, in pixels.
+     */
+    void drawTowerDetails(sf::RenderWindow& window, const Tower& tower, sf::FloatRect area) const;
+
+    /**
+     * @brief Draws what a tower kind does, for a shop row the mouse is over or the
+     * kind armed for placement.
+     * @param window The window to draw into.
+     * @param item   The tower kind.
+     * @param area   The details area, in pixels.
+     */
+    void drawShopItemDetails(sf::RenderWindow& window, ShopSelection item, sf::FloatRect area) const;
     /**
      * @brief Draws text with SimpleText.
      * @param window The window to draw into.
@@ -350,9 +432,10 @@ private:
     mutable sf::FloatRect demoNextBtn;        ///< Map demo: next example.
     mutable sf::FloatRect demoBackBtn;        ///< Map demo: back to the start menu.
 
-    mutable sf::FloatRect shopDirect;         ///< Sidebar: buy Direct tower.
-    mutable sf::FloatRect shopArea;           ///< Sidebar: buy Area tower.
-    mutable sf::FloatRect shopSlow;           ///< Sidebar: buy Slow tower.
+    mutable sf::FloatRect shopListArea;       ///< Sidebar: visible part of the shop list.
+    mutable float shopMaxScroll = 0.f;        ///< Sidebar: how far the shop list can scroll.
+    mutable std::vector<std::pair<ShopSelection, sf::FloatRect>> shopRows;  ///< Sidebar: each shop row, on screen.
+    mutable std::vector<std::pair<CritterKind, sf::FloatRect>> nextWaveIcons;  ///< Sidebar: next wave, one icon per kind.
     mutable sf::FloatRect upgradeBtn;         ///< Sidebar: upgrade the selected tower.
     mutable sf::FloatRect sellBtn;            ///< Sidebar: sell the selected tower.
     mutable sf::FloatRect targetingBtn;       ///< Sidebar: change the selected tower's strategy.

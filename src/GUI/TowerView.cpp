@@ -100,6 +100,31 @@ void TowerView::drawOne(sf::RenderWindow& window, const Tower& tower,
             tick.setFillColor(sf::Color(255, 210, 90));
             window.draw(tick);
         }
+    } else if (type == "Sniper") {
+        // Square base, long thin barrel and a green scope: reads as "long range".
+        sf::RectangleShape base(sf::Vector2f(s * 0.36f, s * 0.36f));
+        base.setOrigin(base.getSize().x * 0.5f, base.getSize().y * 0.5f);
+        base.setPosition(c);
+        base.setRotation(facing);
+        base.setFillColor(sf::Color(60, 80, 55));
+        base.setOutlineThickness(1.5f);
+        base.setOutlineColor(sf::Color(150, 190, 130));
+        window.draw(base);
+
+        sf::RectangleShape barrel(sf::Vector2f(s * 0.52f, s * 0.07f));
+        barrel.setOrigin(0.f, barrel.getSize().y * 0.5f);
+        barrel.setPosition(c);
+        barrel.setRotation(facing);
+        barrel.setFillColor(sf::Color(25, 30, 25));
+        barrel.setOutlineColor(sf::Color(150, 190, 130));
+        barrel.setOutlineThickness(1.f);
+        window.draw(barrel);
+
+        sf::CircleShape scope(s * 0.08f);
+        scope.setOrigin(scope.getRadius(), scope.getRadius());
+        scope.setPosition(c.x + s * 0.16f * std::cos(facingRad), c.y + s * 0.16f * std::sin(facingRad));
+        scope.setFillColor(sf::Color(120, 230, 120));
+        window.draw(scope);
     } else {
         sf::ConvexShape gem;
         gem.setPointCount(4);

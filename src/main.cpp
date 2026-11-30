@@ -74,15 +74,6 @@ void drawPlacementGhost(sf::RenderWindow& window, int row, int col, float cellSi
     window.draw(ghost);
 }
 
-std::unique_ptr<Tower> makeTower(ShopSelection sel, int row, int col) {
-    switch (sel) {
-        case ShopSelection::Direct: return std::make_unique<DirectDamageTower>(row, col);
-        case ShopSelection::Area:   return std::make_unique<AreaDamageTower>(row, col);
-        case ShopSelection::Slow:   return std::make_unique<SlowingTower>(row, col);
-        default: return nullptr;
-    }
-}
-
 /**
  * @brief Prints every example map and its Map::isValid() result to the console.
  * @param examples The maps shown on the Map Rules Demo screen.
@@ -144,7 +135,6 @@ int main() {
         wave = CritterGroupGenerator(waveNumber);
         spawnTimer = kSpawnInterval;  // first critter enters right away
         waveInProgress = true;
-        hud.refillHealth();  // 3 hearts for this wave
     };
 
     // Forget any wave on the map (used for a new game or a new map).
@@ -153,7 +143,7 @@ int main() {
         waveNumber = 0;
         waveInProgress = false;
         spawnTimer = 0.f;
-        hud.refillHealth();
+        hud.resetHealth();  // 3 hearts for the new game
     };
 
     Map map(4, 4);
@@ -348,9 +338,11 @@ int main() {
 
                 // --- End of wave ---
                 // Every critter has been killed or has escaped: the Start Wave
-                // button comes back for the next (harder) wave.
+                // button comes back for the next (harder) wave, and surviving
+                // the wave gives one heart back (hearts last the whole game).
                 if (wave.crittersRemaining() == 0) {
                     waveInProgress = false;
+                    hud.addHeart();
                 }
             }
         }
@@ -546,7 +538,10 @@ int main() {
                 continue;
             }
 
-            if (event.type == sf::Event::MouseButtonPressed &&
+            if (event.type == sf::Event::MouseWheelScrolled) {
+                // The mouse wheel scrolls the shop list when the mouse is over it.
+                hud.scrollShop(mouseF, event.mouseWheelScroll.delta);
+            } else if (event.type == sf::Event::MouseButtonPressed &&
                 event.mouseButton.button == sf::Mouse::Left) {
                 if (mouseF.x >= mapAreaW) {
                     const Tower* sel =
@@ -582,9 +577,9 @@ int main() {
                     } else if ((action == "add_splash" || action == "add_burning" ||
                                 action == "add_freezing") && selectedTower >= 0) {
                         auto& slot = towers[static_cast<std::size_t>(selectedTower)];
-                        const int splashCost = 80;
-                        const int burnCost = 100;
-                        const int freezeCost = 90;
+                        const int splashCost = Hud::effectPrice("SPLASH");
+                        const int burnCost = Hud::effectPrice("BURN");
+                        const int freezeCost = Hud::effectPrice("FREEZE");
                         if (action == "add_splash" && !slot->hasEffect("SPLASH") &&
                             hud.getGold() >= splashCost) {
                             hud.setGold(hud.getGold() - splashCost);
@@ -605,8 +600,8 @@ int main() {
                         startWave();
                     } else if (action == "toggle_fullscreen") {
                         toggleFullscreen();
-                    } else if (action == "buy_direct" || action == "buy_area" ||
-                               action == "buy_slow") {
+                    } else if (action.rfind("buy_", 0) == 0) {
+                        // A tower kind was armed in the shop: the next map click places it.
                         selectedTower = -1;
                         selectedCritterID = -1;
                     }
@@ -621,7 +616,7 @@ int main() {
                         const int price = Hud::priceOf(hud.getShopSelection());
                         if (map.canPlaceTower(row, col) && !isOccupied(towers, row, col) &&
                             hud.getGold() >= price) {
-                            auto tower = makeTower(hud.getShopSelection(), row, col);
+                            auto tower = Hud::createTower(hud.getShopSelection(), row, col);
                             if (tower) {
                                 hud.setGold(hud.getGold() - price);
                                 towers.push_back(std::move(tower));
@@ -733,16 +728,11 @@ int main() {
             if (sel != nullptr) {
                 hud.setTargetingName(sel->getStrategy());
             }
-            hud.drawPlayHud(window, sel);
-            if (const Critter* inspected = CritterView::findById(wave.getActiveCritters(), selectedCritterID)) {
-                const float panelH = 170.f;
-                // The clicked critter's characteristics, at the bottom of the sidebar.
-                CritterView::drawCharacteristics(
-                    window, *inspected,
-                    static_cast<float>(window.getSize().x) - Hud::kSidebarWidth + 14.f,
-                    static_cast<float>(window.getSize().y) - panelH - 14.f,
-                    Hud::kSidebarWidth - 28.f, panelH);
-            }
+            // The clicked critter's characteristics go in the sidebar's details area.
+            const Critter* inspected =
+                CritterView::findById(wave.getActiveCritters(), selectedCritterID);
+            hud.setMousePosition(mouseF);
+            hud.drawPlayHud(window, sel, inspected);
         }
         
         window.display();

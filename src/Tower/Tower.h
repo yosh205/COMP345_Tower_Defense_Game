@@ -193,4 +193,15 @@ protected:
 
 };
 
+/**
+ * @brief Writes a one-line description of a tower (operator overloading), e.g.
+ * "Direct tower LV2 at (1, 3): range 2.9, power 31, fire 1.3/s, target NEAREST TO EXIT, effects SPLASH".
+ *
+ * It only uses Tower's virtual getters, so it also describes a decorated tower correctly.
+ * @param out   The stream to write to (std::cout, a file, a std::ostringstream...).
+ * @param tower The tower to describe.
+ * @return out, so writes can be chained: std::cout << a << b.
+ */
+std::ostream& operator<<(std::ostream& out, const Tower& tower);
+
 #endif // Tower_h

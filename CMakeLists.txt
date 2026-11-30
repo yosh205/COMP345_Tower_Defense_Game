@@ -42,6 +42,7 @@ add_executable(towerdefense
     src/Tower/DirectDamageTower.cpp
     src/Tower/AreaDamageTower.cpp
     src/Tower/SlowingTower.cpp
+    src/Tower/SniperTower.cpp
     src/Tower/TowerObserver.cpp
     src/Tower/TowerObserverDriver.cpp
     src/Observer/Observable.cpp
@@ -81,6 +82,7 @@ add_executable(tests
     src/Tower/DirectDamageTower.cpp
     src/Tower/AreaDamageTower.cpp
     src/Tower/SlowingTower.cpp
+    src/Tower/SniperTower.cpp
     src/Tower/TowerObserver.cpp
     src/Tower/TowerObserverDriver.cpp
     src/Observer/Observable.cpp

@@ -36,9 +36,7 @@ std::vector<Critter> makeLine(const Map& map) {
 }
 
 void printTower(const Tower& tower) {
-    std::cout << "  " << tower.getTypeName() << " LV" << tower.getLevel()
-              << " RNG " << tower.getRange() << " POW " << tower.getPower()
-              << " effects [" << tower.getEffectTags() << "]\n";
+    std::cout << "  " << tower << "\n";  // operator<< for Tower (Tower.h)
 }
 
 } // namespace
