@@ -99,8 +99,9 @@ public:
 
 	/**
 	 * @brief Critters that reached the exit since the last call, then resets to 0.
-	 * Each one costs the player half a heart. Call once per frame.
-	 * @return How many critters escaped since the last call.
+	 * Each one costs the player half a heart; a boss counts twice (a whole heart).
+	 * Call once per frame.
+	 * @return Half hearts lost to escapes since the last call.
 	 */
 	int collectCrittersEscaped();
 

@@ -8,13 +8,18 @@
 #ifndef Critter_h
 #define Critter_h
 
+#include <iosfwd>
+#include <string>
+
 #include "../Observer/Observable.h"
 
 /** @brief Kind of critter; some towers deal bonus damage to certain kinds. */
 enum class CritterKind {
     Normal,  ///< No special resistances or weaknesses.
     Armored, ///< Extra hit points; takes bonus damage from direct towers.
-    Fast     ///< Higher base speed; more affected by slow towers.
+    Fast,    ///< Higher base speed; more affected by slow towers.
+    Boss     ///< Joins the waves from wave 5: many hit points, slow, slowed only half
+             ///< as much, pays a big reward and costs a whole heart if it escapes.
 };
 
 /**
@@ -38,7 +43,7 @@ public:
     Critter(CritterKind kind, int maxHitPoints, float baseSpeed, int row, int col,
             int level = 1);
 
-    /** @return The kind of critter (Normal, Armored or Fast). */
+    /** @return The kind of critter (Normal, Armored, Fast or Boss). */
     CritterKind getKind() const;
     /** @return Hit points left (0 means dead). */
     int getHitPoints() const;
@@ -101,6 +106,7 @@ public:
     /**
      * @brief Multiplies speed by factor for durationSeconds.
      * Stronger slows (lower factor) replace weaker ones; durations refresh.
+     * A boss loses only half as much speed (a factor of 0.6 slows it to 0.8).
      * @param factor          Speed multiplier, between 0 and 1 (e.g. 0.6 = 60% speed).
      * @param durationSeconds How long the slow lasts, in seconds.
      */
@@ -177,5 +183,20 @@ private:
     int id;             ///< Unique id, given by the constructor.
     static int nextID;  ///< Id for the next critter created: 0, 1, 2, ...
 };
+
+/**
+ * @param kind A critter kind.
+ * @return Its name, e.g. "Boss".
+ */
+std::string toString(CritterKind kind);
+
+/**
+ * @brief Writes a one-line description of a critter (operator overloading), e.g.
+ * "Boss critter LV5: HP 750/750, speed 0.6, reward $100, steals $24".
+ * @param out     The stream to write to (std::cout, a file, a std::ostringstream...).
+ * @param critter The critter to describe.
+ * @return out, so writes can be chained: std::cout << a << b.
+ */
+std::ostream& operator<<(std::ostream& out, const Critter& critter);
 
 #endif // Critter_h

@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iomanip>
+#include <ostream>
 
 namespace {
 constexpr float kRefundRatio = 0.70f; // 70% of money spent when sold
@@ -173,4 +175,20 @@ void Tower::update(float dt, std::vector<Critter*>& critters) {
     justFired = true;
     const float rate = getFireRate();
     cooldown = (rate > 0.f) ? (1.f / rate) : 1.f;
+}
+std::ostream& operator<<(std::ostream& out, const Tower& tower) {
+    // Save the stream's number format, print decimals with one digit, then restore it.
+    const std::ios::fmtflags flags = out.flags();
+    const std::streamsize precision = out.precision();
+    const std::string effects = tower.getEffectTags();
+    out << tower.getTypeName() << " tower LV" << tower.getLevel()
+        << " at (" << tower.getRow() << ", " << tower.getCol() << ")"
+        << std::fixed << std::setprecision(1)
+        << ": range " << tower.getRange() << ", power " << tower.getPower()
+        << ", fire " << tower.getFireRate() << "/s"
+        << ", target " << tower.getStrategy()
+        << ", effects " << (effects.empty() ? "none" : effects);
+    out.flags(flags);
+    out.precision(precision);
+    return out;
 }

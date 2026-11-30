@@ -24,6 +24,10 @@ Critter CritterFactory::createCritter(CritterKind kind, int waveNb) {
             baseHp = 130;
             baseSpeed = 0.2f;
             break;
+        case CritterKind::Boss:     // many more hit points, slowest
+            baseHp = 500;
+            baseSpeed = 0.1f;
+            break;
     }
     const int maxHp = static_cast<int>(static_cast<float>(baseHp) * (1.f + waveNb / 10.f));
     const float speed = baseSpeed + 0.1f * static_cast<float>(waveNb);
@@ -36,6 +40,7 @@ WavePlan CritterFactory::planWave(int waveNb) {
     plan.normal = std::min(8 + waveNb, 20);                                // 9, 10, 11, ...
     plan.fast = waveNb >= 2 ? std::min(2 * (waveNb - 1), 12) : 0;         // from wave 2
     plan.armored = waveNb >= 3 ? std::min(2 * (waveNb - 2), 12) : 0;      // from wave 3
+    plan.boss = waveNb / 5;                         // from wave 5: 1, from wave 10: 2, ...
     return plan;
 }
 
@@ -43,7 +48,7 @@ std::vector<Critter> CritterFactory::createWave(int waveNb) {
     const WavePlan plan = planWave(waveNb);
     std::vector<Critter> wave;
     wave.reserve(static_cast<std::size_t>(plan.total()));
-    // Fastest first, so nobody has to wait behind a slower critter.
+    // Fastest first and the boss last, so nobody has to wait behind a slower critter.
     for (int i = 0; i < plan.fast; ++i) {
         wave.push_back(createCritter(CritterKind::Fast, waveNb));
     }
@@ -52,6 +57,9 @@ std::vector<Critter> CritterFactory::createWave(int waveNb) {
     }
     for (int i = 0; i < plan.armored; ++i) {
         wave.push_back(createCritter(CritterKind::Armored, waveNb));
+    }
+    for (int i = 0; i < plan.boss; ++i) {
+        wave.push_back(createCritter(CritterKind::Boss, waveNb));
     }
     return wave;
 }

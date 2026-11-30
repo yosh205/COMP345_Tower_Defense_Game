@@ -20,6 +20,7 @@ const char* kindName(CritterKind kind) {
         case CritterKind::Normal:  return "Normal";
         case CritterKind::Armored: return "Armored";
         case CritterKind::Fast:    return "Fast";
+        case CritterKind::Boss:    return "Boss";
     }
     return "Unknown";
 }

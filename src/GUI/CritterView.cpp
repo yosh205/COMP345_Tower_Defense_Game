@@ -32,6 +32,7 @@ sf::Color CritterView::getColorForKind(CritterKind kind) const {
 		case CritterKind::Normal:	return sf::Color(220, 80, 80);	//Red
 		case CritterKind::Armored:	return sf::Color(70, 130, 220);	//Blue
         case CritterKind::Fast:		return sf::Color(245, 195, 65);	//Yellow
+        case CritterKind::Boss:		return sf::Color(160, 70, 200);	//Purple
 		default:					return sf::Color::White;
 	}
 }
@@ -117,6 +118,34 @@ void CritterView::drawOne(sf::RenderWindow& window, const Critter& critter,
         window.draw(core);
 
     }
+    else if (kind == CritterKind::Boss) {
+        // Large purple hexagon with a crown of spikes: bigger than every other kind.
+        sf::CircleShape body(s * 0.36f, 6);
+        body.setOrigin(body.getRadius(), body.getRadius());
+        body.setPosition(c);
+        body.setRotation(30.f);
+        body.setFillColor(getColorForKind(kind));
+        body.setOutlineThickness(2.f);
+        body.setOutlineColor(sf::Color(235, 200, 255));
+        window.draw(body);
+
+        for (int i = 0; i < 3; ++i) {
+            sf::ConvexShape spike;
+            spike.setPointCount(3);
+            const float x = c.x + (static_cast<float>(i) - 1.f) * s * 0.14f;
+            spike.setPoint(0, {x - s * 0.06f, c.y - s * 0.10f});
+            spike.setPoint(1, {x, c.y - s * 0.24f});
+            spike.setPoint(2, {x + s * 0.06f, c.y - s * 0.10f});
+            spike.setFillColor(sf::Color(255, 215, 80));
+            window.draw(spike);
+        }
+
+        sf::CircleShape eye(s * 0.08f);
+        eye.setOrigin(eye.getRadius(), eye.getRadius());
+        eye.setPosition(c.x, c.y + s * 0.06f);
+        eye.setFillColor(sf::Color(255, 240, 255));
+        window.draw(eye);
+    }
     else if (kind == CritterKind::Armored) {
         // Heavy Octagon / Square Shield Base
         sf::RectangleShape shield(sf::Vector2f(s * 0.46f, s * 0.46f));
@@ -162,10 +191,11 @@ void CritterView::drawOne(sf::RenderWindow& window, const Critter& critter,
     }
 
     // 2. Health Bar Background
-    const float barW = s * 0.65f;
+    const bool boss = (kind == CritterKind::Boss);  // bigger body: wider bar, higher up
+    const float barW = s * (boss ? 0.85f : 0.65f);
     const float barH = s * 0.08f;
     const float barX = c.x - barW * 0.5f;
-    const float barY = c.y - s * 0.36f;
+    const float barY = c.y - s * (boss ? 0.48f : 0.36f);
 
     sf::RectangleShape hpBg(sf::Vector2f(barW, barH));
     hpBg.setPosition(barX, barY);
@@ -203,6 +233,9 @@ void CritterView::drawCharacteristics(sf::RenderWindow& window, const Critter& c
     }
     else if (critter.getKind() == CritterKind::Fast) {
         kindName = "FAST";
+    }
+    else if (critter.getKind() == CritterKind::Boss) {
+        kindName = "BOSS";
     }
     const std::vector<std::string> lines = {
         std::string("CRITTER: ") + kindName,

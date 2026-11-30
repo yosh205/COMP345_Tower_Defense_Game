@@ -28,6 +28,7 @@ std::string kindName(CritterKind kind) {
         case CritterKind::Normal:  return "NORMAL";
         case CritterKind::Fast:    return "FAST";
         case CritterKind::Armored: return "ARMORED";
+        case CritterKind::Boss:    return "BOSS";
     }
     return "?";
 }
@@ -40,8 +41,18 @@ void printWave(int waveNb) {
         totalHp += c.getMaxHitPoints();
     }
     std::cout << "Wave " << waveNb << ": " << plan.normal << " Normal, " << plan.fast
-              << " Fast, " << plan.armored << " Armored (" << plan.total()
+              << " Fast, " << plan.armored << " Armored, " << plan.boss << " Boss ("
+              << plan.total()
               << " critters, " << totalHp << " hit points in total)\n";
+    // One critter of each kind in the wave, printed with operator<< for Critter (Critter.h).
+    const CritterKind kinds[] = {CritterKind::Fast, CritterKind::Normal, CritterKind::Armored,
+                                 CritterKind::Boss};
+    const int counts[] = {plan.fast, plan.normal, plan.armored, plan.boss};
+    for (int i = 0; i < 4; ++i) {
+        if (counts[i] > 0) {
+            std::cout << "  " << CritterFactory::createCritter(kinds[i], waveNb) << "\n";
+        }
+    }
 }
 
 } // namespace
@@ -96,10 +107,11 @@ void CritterFactoryDriver::run() const {
         for (int i = 0; i < 6; ++i) {
             SimpleText::draw(window, headers[i], columns[i], 96.f, 2.f, label);
         }
-        const CritterKind kinds[] = {CritterKind::Fast, CritterKind::Normal, CritterKind::Armored};
-        const int counts[] = {plan.fast, plan.normal, plan.armored};
+        const CritterKind kinds[] = {CritterKind::Fast, CritterKind::Normal, CritterKind::Armored,
+                                     CritterKind::Boss};
+        const int counts[] = {plan.fast, plan.normal, plan.armored, plan.boss};
         float y = 130.f;
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 4; ++i) {
             const Critter sample = CritterFactory::createCritter(kinds[i], waveNb);
             const sf::Color color = counts[i] > 0 ? sf::Color::White : sf::Color(90, 100, 115);
             critterView.draw(window, {sample}, 40.f, 24.f, y - 12.f);
@@ -119,17 +131,17 @@ void CritterFactoryDriver::run() const {
         }
         SimpleText::draw(window, "CRITTERS: " + std::to_string(plan.total()) +
                                      "    TOTAL HP: " + std::to_string(totalHp),
-                         24.f, 290.f, 2.f, sf::Color(255, 220, 100));
+                         24.f, 330.f, 2.f, sf::Color(255, 220, 100));
 
         // The whole wave, in the order the critters enter the map.
-        SimpleText::draw(window, "ENTRY ORDER", 24.f, 330.f, 2.f, label);
+        SimpleText::draw(window, "ENTRY ORDER", 24.f, 370.f, 2.f, label);
         const int perLine = 26;
         std::vector<Critter> line = wave;
         for (std::size_t i = 0; i < line.size(); ++i) {
             line[i].setPosition(static_cast<float>(static_cast<int>(i) / perLine),
                                 static_cast<float>(static_cast<int>(i) % perLine));
         }
-        critterView.draw(window, line, 26.f, 24.f, 356.f);
+        critterView.draw(window, line, 26.f, 24.f, 396.f);
 
         window.display();
     }
