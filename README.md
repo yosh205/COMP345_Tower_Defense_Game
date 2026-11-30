@@ -1,5 +1,5 @@
 # COMP345_Tower_Defense_Game
-Team project for Concordia University course COMP 345: **intermediate delivery**.
+Team project for Concordia University course COMP 345: **final delivery**.
 It also contains Assignments #1, #2 and #3. Assignment 2 adds the Observer pattern to the map,
 towers and critters (see *Observer pattern* below). Assignment 3 adds the Strategy, Factory and
 Decorator patterns (see *Design patterns (Assignment 3)* below).
@@ -18,12 +18,11 @@ Working in this delivery:
   the player cannot afford; the sidebar shows the critters of the next wave, and the details of
   any tower or critter clicked on the map or pointed at in the sidebar.
 
-Planned for the final delivery:
-- Saving and loading maps made in the editor to files.
-- Fixing a known bug with the **Overlap** option: with overlap off, the different kinds of
-  critters can end up walking at the same speed, so the Fast and Armored critters lose what
-  makes them different.
-- Projectiles: drawing each shot flying from the tower to its target.
+Known limitations and possible future work:
+- Maps made in the editor last until the program is closed; they are not saved to files.
+- With **Overlap** off, a critter that catches up with a slower one waits behind it, so a line of
+  critters can move at the speed of its slowest one. Waves send the fastest kinds first to limit this.
+- Shots are instant: there are no projectiles drawn flying from the tower to its target.
 
 ## Team Members
 
