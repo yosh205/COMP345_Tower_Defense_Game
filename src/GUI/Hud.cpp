@@ -6,7 +6,16 @@
 #include "SimpleText.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+
+#include "../Critter/CritterFactory.h"
+#include "../Tower/AreaDamageTower.h"
+#include "../Tower/DirectDamageTower.h"
+#include "../Tower/SlowingTower.h"
+#include "../Tower/SniperTower.h"
+#include "CritterView.h"
+#include "TowerView.h"
 
 namespace {
 
@@ -22,6 +31,56 @@ sf::FloatRect makeRect(float x, float y, float w, float h) {
 std::string oneDecimal(float value) {
     const int tenths = static_cast<int>(std::lround(value * 10.f));
     return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10);
+}
+
+/** @brief What the shop shows for one tower kind. */
+struct ShopItem {
+    ShopSelection kind;  ///< The tower kind.
+    const char* name;    ///< Name in the shop (bitmap-font characters only).
+    const char* line1;   ///< What it does, first line.
+    const char* line2;   ///< What it does, second line.
+};
+
+/** @return Every tower kind the shop sells, cheapest first. */
+const std::vector<ShopItem>& shopItems() {
+    static const std::vector<ShopItem> items = {
+        {ShopSelection::Direct, "DIRECT", "ONE TARGET", "+50% VS ARMORED"},
+        {ShopSelection::Slow,   "SLOW",   "LIGHT DAMAGE AND", "SLOWS THE TARGET"},
+        {ShopSelection::Area,   "AREA",   "HITS EVERY CRITTER", "NEAR THE TARGET"},
+        {ShopSelection::Sniper, "SNIPER", "VERY LONG RANGE", "X2 DAMAGE VS BOSS"},
+    };
+    return items;
+}
+
+/** @return The shop entry for a tower kind (the first one for None). */
+const ShopItem& shopItem(ShopSelection kind) {
+    for (const ShopItem& item : shopItems()) {
+        if (item.kind == kind) {
+            return item;
+        }
+    }
+    return shopItems().front();
+}
+
+/** @return How many critters of a kind the plan has. */
+int countOf(const WavePlan& plan, CritterKind kind) {
+    switch (kind) {
+        case CritterKind::Normal:  return plan.normal;
+        case CritterKind::Armored: return plan.armored;
+        case CritterKind::Fast:    return plan.fast;
+        case CritterKind::Boss:    return plan.boss;
+    }
+    return 0;
+}
+
+/** @brief Draws a section title with a thin line under it. */
+void drawSectionTitle(sf::RenderWindow& window, const std::string& title, float x, float y,
+                      float width) {
+    SimpleText::draw(window, title, x, y, 1.6f, sf::Color(160, 175, 195));
+    sf::RectangleShape line(sf::Vector2f(width, 1.f));
+    line.setPosition(x, y + 15.f);
+    line.setFillColor(sf::Color(55, 75, 100));
+    window.draw(line);
 }
 
 } // namespace
@@ -51,7 +110,9 @@ void Hud::setMapChoice(int choice) {
 void Hud::setGold(int g) { gold = g; }
 int Hud::getGold() const { return gold; }
 
-void Hud::refillHealth() { healthHalves = kHeartsPerWave * 2; }
+void Hud::resetHealth() { healthHalves = kStartHearts * 2; }
+
+void Hud::addHeart() { healthHalves = std::min(healthHalves + 2, kMaxHearts * 2); }
 
 void Hud::loseHalfHearts(int escapes) {
     if (escapes <= 0) {
@@ -78,13 +139,38 @@ void Hud::setCrittersCanOverlap(bool allow) { critterOverlap = allow; }
 bool Hud::wantsFullscreen() const { return fullscreenPreferred; }
 void Hud::setWantsFullscreen(bool on) { fullscreenPreferred = on; }
 
-int Hud::priceOf(ShopSelection item) {
+std::unique_ptr<Tower> Hud::createTower(ShopSelection item, int row, int col) {
     switch (item) {
-        case ShopSelection::Direct: return 100;
-        case ShopSelection::Area:   return 150;
-        case ShopSelection::Slow:   return 120;
-        default: return 0;
+        case ShopSelection::Direct: return std::make_unique<DirectDamageTower>(row, col);
+        case ShopSelection::Area:   return std::make_unique<AreaDamageTower>(row, col);
+        case ShopSelection::Slow:   return std::make_unique<SlowingTower>(row, col);
+        case ShopSelection::Sniper: return std::make_unique<SniperTower>(row, col);
+        case ShopSelection::None:   break;
     }
+    return nullptr;
+}
+
+int Hud::priceOf(ShopSelection item) {
+    // The price is the tower's own buy cost, so the two can never disagree.
+    const std::unique_ptr<Tower> sample = createTower(item, 0, 0);
+    return sample ? sample->getBuyCost() : 0;
+}
+
+int Hud::effectPrice(const std::string& tag) {
+    if (tag == "SPLASH") return 80;
+    if (tag == "BURN") return 100;
+    if (tag == "FREEZE") return 90;
+    return 0;
+}
+
+void Hud::setMousePosition(sf::Vector2f pos) { mousePos = pos; }
+
+bool Hud::scrollShop(sf::Vector2f pos, float delta) {
+    if (!contains(shopListArea, pos)) {
+        return false;
+    }
+    shopScroll = std::clamp(shopScroll - delta * 28.f, 0.f, shopMaxScroll);
+    return true;
 }
 
 void Hud::drawLabel(sf::RenderWindow& window, const std::string& text,
@@ -120,7 +206,7 @@ void Hud::drawHeart(sf::RenderWindow& window, float x, float y, float scale, int
 }
 
 void Hud::drawButton(sf::RenderWindow& window, sf::FloatRect rect,
-                     const std::string& label, sf::Color fill, bool active) const {
+                     const std::string& label, sf::Color fill, bool active, float scale) const {
     sf::RectangleShape box(sf::Vector2f(rect.width, rect.height));
     box.setPosition(rect.left, rect.top);
     box.setFillColor(fill);
@@ -128,7 +214,6 @@ void Hud::drawButton(sf::RenderWindow& window, sf::FloatRect rect,
     box.setOutlineColor(active ? sf::Color(255, 220, 80) : sf::Color(30, 35, 45));
     window.draw(box);
 
-    const float scale = 2.f;
     const float textW = static_cast<float>(label.size()) * 6.f * scale;
     const float textH = 7.f * scale;
     const float tx = rect.left + (rect.width - textW) * 0.5f;
@@ -255,10 +340,14 @@ bool Hud::handleStartClick(sf::Vector2f pos) {
     return contains(startBtn, pos);
 }
 
-void Hud::drawPlayHud(sf::RenderWindow& window, const Tower* selected) const {
+void Hud::drawPlayHud(sf::RenderWindow& window, const Tower* selected,
+                      const Critter* critter) const {
     const float w = static_cast<float>(window.getSize().x);
     const float h = static_cast<float>(window.getSize().y);
     const float x = w - kSidebarWidth;
+    const float left = x + 14.f;              // inner left edge
+    const float fullW = kSidebarWidth - 28.f; // inner width
+    const sf::Color label(160, 175, 195);
 
     sf::RectangleShape side(sf::Vector2f(kSidebarWidth, h));
     side.setPosition(x, 0.f);
@@ -270,165 +359,326 @@ void Hud::drawPlayHud(sf::RenderWindow& window, const Tower* selected) const {
     div.setFillColor(sf::Color(55, 75, 100));
     window.draw(div);
 
-    float y = 18.f;
-    drawLabel(window, "GOLD", x + 18.f, y, 2.f, sf::Color(160, 175, 195));
-    drawLabel(window, "$" + std::to_string(gold), x + 18.f, y + 24.f, 3.f,
+    // --- Gold, wave and hearts ---
+    float y = 12.f;
+    drawLabel(window, "GOLD", left + 4.f, y, 1.6f, label);
+    drawLabel(window, "$" + std::to_string(gold), left + 4.f, y + 18.f, 3.f,
               sf::Color(255, 210, 70));
-    // Wave number, to the right of the gold.
-    drawLabel(window, "WAVE", x + 160.f, y, 2.f, sf::Color(160, 175, 195));
-    drawLabel(window, std::to_string(wave), x + 160.f, y + 24.f, 3.f,
+    drawLabel(window, "WAVE", left + 150.f, y, 1.6f, label);
+    drawLabel(window, std::to_string(wave), left + 150.f, y + 18.f, 3.f,
               sf::Color(230, 120, 230));
-    y += 52.f;
-
-    // One short row under gold/wave: label, pixel hearts, then the number.
-    // Kept clear of the shop buttons below.
-    drawLabel(window, "HEALTH", x + 18.f, y + 2.f, 2.f, sf::Color(160, 175, 195));
+    y += 48.f;
     const float heartScale = 3.f;
     const float heartW = 7.f * heartScale;
-    const float heartGap = 6.f;
-    const float heartsX = x + 18.f + 6.f * 6.f * 2.f + 10.f;
-    for (int i = 0; i < kHeartsPerWave; ++i) {
+    // At least kStartHearts slots; more once completed waves have given hearts back.
+    const int heartSlots = std::max(kStartHearts, (healthHalves + 1) / 2);
+    for (int i = 0; i < heartSlots; ++i) {
         const int have = healthHalves - i * 2;
         const int fill = have >= 2 ? 2 : (have == 1 ? 1 : 0);
-        drawHeart(window, heartsX + i * (heartW + heartGap), y, heartScale, fill);
+        drawHeart(window, left + 4.f + static_cast<float>(i) * (heartW + 6.f), y, heartScale, fill);
     }
-    const int wholeHearts = healthHalves / 2;
-    const std::string healthText = (healthHalves % 2 == 0)
-                                        ? std::to_string(wholeHearts)
-                                        : (std::to_string(wholeHearts) + ".5");
-    drawLabel(window, healthText,
-              heartsX + kHeartsPerWave * (heartW + heartGap) + 4.f,
-              y + 2.f, 2.f, sf::Color(235, 90, 100));
-    y += 32.f;
-
-    drawLabel(window, "SHOP", x + 18.f, y, 2.f, sf::Color(160, 175, 195));
-    y += 22.f;
-
-    // Buttons are 36-40 px tall so that everything, with a tower selected,
-    // still fits in a 720 px window.
-    const float fullW = kSidebarWidth - 28.f;
-    shopDirect = makeRect(x + 14.f, y, fullW, 40.f);
-    drawButton(window, shopDirect,
-               "DIRECT $" + std::to_string(priceOf(ShopSelection::Direct)),
-               sf::Color(55, 58, 68), shopSelection == ShopSelection::Direct);
-    y += 46.f;
-
-    shopArea = makeRect(x + 14.f, y, fullW, 40.f);
-    drawButton(window, shopArea,
-               "AREA $" + std::to_string(priceOf(ShopSelection::Area)),
-               sf::Color(150, 75, 20), shopSelection == ShopSelection::Area);
-    y += 46.f;
-
-    shopSlow = makeRect(x + 14.f, y, fullW, 40.f);
-    drawButton(window, shopSlow,
-               "SLOW $" + std::to_string(priceOf(ShopSelection::Slow)),
-               sf::Color(40, 110, 160), shopSelection == ShopSelection::Slow);
-    y += 52.f;
-
-    if (selected != nullptr) {
-        drawLabel(window,
-                  selected->getTypeName() + " LV" + std::to_string(selected->getLevel()),
-                  x + 18.f, y, 2.f, sf::Color::White);
-        y += 22.f;
-        drawLabel(window,
-                  "RNG " + oneDecimal(selected->getRange()) +
-                      " POW " + std::to_string(selected->getPower()) +
-                      " FIRE " + oneDecimal(selected->getFireRate()),
-                  x + 18.f, y, 1.6f, sf::Color(180, 195, 210));
-        y += 22.f;
-
-        const std::string effects = selected->getEffectTags();
-        if (!effects.empty()) {
-            drawLabel(window, effects, x + 18.f, y, 1.6f, sf::Color(255, 180, 100));
-            y += 20.f;
-        }
-
-        // Assignment 3, Part 1: which critter the tower shoots (Strategy pattern).
-        drawLabel(window, "TARGET", x + 18.f, y + 11.f, 1.6f, sf::Color(160, 175, 195));
-        targetingBtn = makeRect(x + 84.f, y, kSidebarWidth - 98.f, 36.f);
-        drawButton(window, targetingBtn, targetingName, sf::Color(40, 100, 120));
-        y += 42.f;
-
-        // Assignment 3, Part 3: special effects added as decorators.
-        const float thirdW = (fullW - 16.f) / 3.f;
-        splashBtn = makeRect(x + 14.f, y, thirdW, 36.f);
-        drawButton(window, splashBtn, "SPLASH", sf::Color(150, 75, 20));
-        burningBtn = makeRect(x + 14.f + thirdW + 8.f, y, thirdW, 36.f);
-        drawButton(window, burningBtn, "BURN", sf::Color(170, 55, 40));
-        freezingBtn = makeRect(x + 14.f + 2.f * (thirdW + 8.f), y, thirdW, 36.f);
-        drawButton(window, freezingBtn, "FREEZE", sf::Color(40, 110, 160));
-        y += 42.f;
-
-        const bool canUp = selected->canUpgrade();
-        upgradeBtn = makeRect(x + 14.f, y, fullW, 36.f);
-        drawButton(window, upgradeBtn,
-                   canUp ? ("UPGRADE $" + std::to_string(selected->getUpgradeCost()))
-                         : "MAX LEVEL",
-                   canUp ? sf::Color(50, 120, 80) : sf::Color(60, 65, 75));
-        y += 42.f;
-
-        sellBtn = makeRect(x + 14.f, y, fullW, 36.f);
-        drawButton(window, sellBtn,
-                   "SELL +$" + std::to_string(selected->getRefundValue()),
-                   sf::Color(140, 55, 55));
-        y += 48.f;
-    } else {
-        upgradeBtn = sf::FloatRect();
-        sellBtn = sf::FloatRect();
-        targetingBtn = sf::FloatRect();
-        splashBtn = sf::FloatRect();
-        burningBtn = sf::FloatRect();
-        freezingBtn = sf::FloatRect();
-    }
-
-    drawLabel(window, "ACTIONS", x + 18.f, y, 2.f, sf::Color(160, 175, 195));
-    y += 22.f;
     if (waveInProgress) {
-        // While a wave runs there is no button (an empty rect cannot be
-        // clicked); show how many critters are still in play instead.
-        startWaveBtn = sf::FloatRect();
-        drawLabel(window, "CRITTERS LEFT: " + std::to_string(crittersLeft),
-                  x + 18.f, y + 11.f, 2.f, sf::Color(230, 120, 230));
-    } else {
-        startWaveBtn = makeRect(x + 14.f, y, fullW, 36.f);
-        drawButton(window, startWaveBtn, "START WAVE " + std::to_string(wave + 1),
-                   sf::Color(120, 50, 140));
+        drawLabel(window, std::to_string(crittersLeft) + " LEFT", left + 150.f, y + 2.f, 2.f,
+                  sf::Color(230, 120, 230));
     }
-    y += 42.f;
-    newMapBtn = makeRect(x + 14.f, y, fullW, 36.f);
+    y += 30.f;
+
+    // --- Next wave: one icon per kind, with how many are coming ---
+    // The project asks that the player can see the critters of the coming waves.
+    const int nextWave = wave + 1;
+    const WavePlan plan = CritterFactory::planWave(nextWave);
+    drawSectionTitle(window, "NEXT: WAVE " + std::to_string(nextWave), left, y, fullW);
+    y += 22.f;
+    nextWaveIcons.clear();
+    const CritterView critterView;
+    float ix = left;
+    for (CritterKind kind : {CritterKind::Fast, CritterKind::Normal, CritterKind::Armored,
+                             CritterKind::Boss}) {
+        const int count = countOf(plan, kind);
+        if (count == 0) {
+            continue;
+        }
+        const sf::FloatRect slot(ix, y, 60.f, 30.f);
+        nextWaveIcons.emplace_back(kind, slot);
+        if (contains(slot, mousePos)) {
+            sf::RectangleShape hl(sf::Vector2f(slot.width, slot.height));
+            hl.setPosition(slot.left, slot.top);
+            hl.setFillColor(sf::Color(45, 58, 78));
+            window.draw(hl);
+        }
+        Critter sample = CritterFactory::createCritter(kind, nextWave);
+        sample.setPosition(0.f, 0.f);
+        critterView.draw(window, {sample}, 30.f, ix, y);
+        drawLabel(window, "X" + std::to_string(count), ix + 31.f, y + 9.f, 1.6f, sf::Color::White);
+        ix += 63.f;
+    }
+    y += 38.f;
+
+    // --- Start Wave (hidden while a wave runs) ---
+    if (waveInProgress) {
+        startWaveBtn = sf::FloatRect();
+    } else {
+        startWaveBtn = makeRect(left, y, fullW, 34.f);
+        drawButton(window, startWaveBtn, "START WAVE " + std::to_string(nextWave),
+                   sf::Color(120, 50, 140));
+        y += 42.f;
+    }
+
+    // --- Options, at the bottom ---
+    const float halfW = (fullW - 8.f) * 0.5f;
+    const float optionsTop = h - 12.f - 30.f - 6.f - 30.f;
+    newMapBtn = makeRect(left, optionsTop, halfW, 30.f);
     // A random map is replaced by a new one; a hand-built map starts over.
     drawButton(window, newMapBtn, mapChoice == 0 ? "NEW MAP" : "RESTART MAP",
-               sf::Color(50, 70, 95));
-    y += 42.f;
-    playFullscreenBtn = makeRect(x + 14.f, y, fullW, 36.f);
-    drawButton(window, playFullscreenBtn,
-               fullscreenPreferred ? "WINDOWED" : "FULLSCREEN",
-               sf::Color(50, 70, 95));
-    y += 42.f;
-    playOverlapBtn = makeRect(x + 14.f, y, fullW, 36.f);
+               sf::Color(50, 70, 95), false, 1.6f);
+    playFullscreenBtn = makeRect(left + halfW + 8.f, optionsTop, halfW, 30.f);
+    drawButton(window, playFullscreenBtn, fullscreenPreferred ? "WINDOWED" : "FULLSCREEN",
+               sf::Color(50, 70, 95), false, 1.6f);
+    playOverlapBtn = makeRect(left, optionsTop + 36.f, fullW, 30.f);
     drawButton(window, playOverlapBtn,
-               critterOverlap ? "OVERLAP ON" : "OVERLAP OFF",
-               sf::Color(50, 70, 95), critterOverlap);
+               critterOverlap ? "CRITTER OVERLAP: ON" : "CRITTER OVERLAP: OFF",
+               sf::Color(50, 70, 95), critterOverlap, 1.6f);
+
+    // --- Details area, above the options ---
+    const float detailsH = 232.f;
+    const float detailsTop = optionsTop - 10.f - detailsH;
+    const sf::FloatRect details(left, detailsTop, fullW, detailsH);
+
+    // --- Shop: whatever height is left between Start Wave and the details ---
+    drawSectionTitle(window, "SHOP", left, y, fullW);
+    y += 22.f;
+    drawShop(window, makeRect(left, y, fullW, std::max(40.f, detailsTop - 10.f - y)));
+
+    // The details area shows what the mouse is over first, then what is selected.
+    upgradeBtn = sellBtn = targetingBtn = splashBtn = burningBtn = freezingBtn = sf::FloatRect();
+    ShopSelection hoveredItem = ShopSelection::None;
+    for (const auto& row : shopRows) {
+        if (contains(shopListArea, mousePos) && contains(row.second, mousePos)) {
+            hoveredItem = row.first;
+        }
+    }
+    const CritterKind* hoveredKind = nullptr;
+    for (const auto& icon : nextWaveIcons) {
+        if (contains(icon.second, mousePos)) {
+            hoveredKind = &icon.first;
+        }
+    }
+
+    if (hoveredItem != ShopSelection::None) {
+        drawShopItemDetails(window, hoveredItem, details);
+    } else if (hoveredKind != nullptr) {
+        const Critter sample = CritterFactory::createCritter(*hoveredKind, nextWave);
+        CritterView::drawCharacteristics(window, sample, details.left, details.top,
+                                         details.width, 176.f);
+        drawLabel(window, "IN WAVE " + std::to_string(nextWave) + ": " +
+                              std::to_string(countOf(plan, *hoveredKind)),
+                  details.left + 12.f, details.top + 186.f, 1.6f, label);
+    } else if (selected != nullptr) {
+        drawTowerDetails(window, *selected, details);
+    } else if (critter != nullptr) {
+        CritterView::drawCharacteristics(window, *critter, details.left, details.top,
+                                         details.width, 176.f);
+    } else if (shopSelection != ShopSelection::None) {
+        drawShopItemDetails(window, shopSelection, details);
+    } else {
+        drawSectionTitle(window, "DETAILS", details.left, details.top, details.width);
+        const char* hints[] = {"CLICK A TOWER OR A", "CRITTER ON THE MAP,", "OR POINT AT THE SHOP",
+                               "OR THE NEXT WAVE", "TO SEE ITS DETAILS."};
+        float hy = details.top + 26.f;
+        for (const char* hint : hints) {
+            drawLabel(window, hint, details.left, hy, 1.6f, sf::Color(110, 125, 145));
+            hy += 18.f;
+        }
+    }
+}
+
+void Hud::drawShop(sf::RenderWindow& window, sf::FloatRect area) const {
+    shopListArea = area;
+    shopRows.clear();
+    const float rowH = 52.f;
+    const float gap = 6.f;
+    const float contentH = static_cast<float>(shopItems().size()) * (rowH + gap) - gap;
+    shopMaxScroll = std::max(0.f, contentH - area.height);
+    const float scroll = std::clamp(shopScroll, 0.f, shopMaxScroll);
+    const bool scrollable = shopMaxScroll > 0.f;
+    const float rowW = area.width - (scrollable ? 10.f : 0.f);
+
+    // Rows are drawn through a view the size of the list, so the parts that
+    // scroll outside the list are cut off.
+    const sf::View previous = window.getView();
+    sf::View clip(area);
+    const sf::Vector2u size = window.getSize();
+    clip.setViewport(sf::FloatRect(area.left / static_cast<float>(size.x),
+                                   area.top / static_cast<float>(size.y),
+                                   area.width / static_cast<float>(size.x),
+                                   area.height / static_cast<float>(size.y)));
+    window.setView(clip);
+
+    const TowerView towerView;
+    float y = area.top - scroll;
+    for (const ShopItem& item : shopItems()) {
+        const sf::FloatRect row(area.left, y, rowW, rowH);
+        shopRows.emplace_back(item.kind, row);
+        const std::unique_ptr<Tower> sample = createTower(item.kind, 0, 0);
+        const int price = sample->getBuyCost();
+        const bool affordable = gold >= price;
+        const bool armed = shopSelection == item.kind;
+        const bool hovered = contains(area, mousePos) && contains(row, mousePos);
+
+        sf::RectangleShape box(sf::Vector2f(row.width, row.height));
+        box.setPosition(row.left, row.top);
+        box.setFillColor(!affordable ? sf::Color(30, 34, 42)
+                                     : (hovered ? sf::Color(52, 64, 84) : sf::Color(40, 50, 66)));
+        box.setOutlineThickness(armed ? 3.f : 1.f);
+        box.setOutlineColor(armed ? sf::Color(255, 220, 80) : sf::Color(60, 78, 100));
+        window.draw(box);
+
+        std::vector<std::unique_ptr<Tower>> icon;
+        icon.push_back(createTower(item.kind, 0, 0));
+        towerView.draw(window, icon, 44.f, row.left + 4.f, row.top + 4.f, -1);
+
+        const sf::Color nameColor = affordable ? sf::Color::White : sf::Color(110, 115, 125);
+        const sf::Color statColor = affordable ? sf::Color(170, 185, 200) : sf::Color(95, 100, 110);
+        drawLabel(window, item.name, row.left + 54.f, row.top + 9.f, 2.f, nameColor);
+        const std::string priceText = "$" + std::to_string(price);
+        drawLabel(window, priceText,
+                  row.left + row.width - 8.f - static_cast<float>(priceText.size()) * 12.f,
+                  row.top + 9.f, 2.f,
+                  affordable ? sf::Color(255, 210, 70) : sf::Color(200, 80, 80));
+        drawLabel(window,
+                  "RNG " + oneDecimal(sample->getRange()) + " POW " +
+                      std::to_string(sample->getPower()) + " " +
+                      oneDecimal(sample->getFireRate()) + "/S",
+                  row.left + 54.f, row.top + 32.f, 1.4f, statColor);
+        y += rowH + gap;
+    }
+    window.setView(previous);
+
+    // Scroll bar: its length shows how much of the list is visible.
+    if (scrollable) {
+        sf::RectangleShape track(sf::Vector2f(4.f, area.height));
+        track.setPosition(area.left + area.width - 4.f, area.top);
+        track.setFillColor(sf::Color(40, 50, 66));
+        window.draw(track);
+        const float thumbH = std::max(16.f, area.height * area.height / contentH);
+        const float thumbY = area.top + (area.height - thumbH) * (scroll / shopMaxScroll);
+        sf::RectangleShape thumb(sf::Vector2f(4.f, thumbH));
+        thumb.setPosition(area.left + area.width - 4.f, thumbY);
+        thumb.setFillColor(sf::Color(130, 160, 200));
+        window.draw(thumb);
+    }
+}
+
+void Hud::drawShopItemDetails(sf::RenderWindow& window, ShopSelection item,
+                              sf::FloatRect area) const {
+    const ShopItem& info = shopItem(item);
+    const std::unique_ptr<Tower> sample = createTower(item, 0, 0);
+    if (!sample) {
+        return;
+    }
+    const sf::Color label(160, 175, 195);
+    drawSectionTitle(window, std::string(info.name) + " TOWER", area.left, area.top, area.width);
+    float y = area.top + 24.f;
+    const bool affordable = gold >= sample->getBuyCost();
+    drawLabel(window, "COST $" + std::to_string(sample->getBuyCost()), area.left, y, 2.f,
+              affordable ? sf::Color(255, 210, 70) : sf::Color(200, 80, 80));
+    y += 24.f;
+    const std::string lines[] = {
+        "RANGE: " + oneDecimal(sample->getRange()) + " CELLS",
+        "POWER: " + std::to_string(sample->getPower()),
+        "FIRE RATE: " + oneDecimal(sample->getFireRate()) + " / S",
+        "MAX LEVEL: " + std::to_string(sample->getMaxLevel()),
+        "TARGET: " + sample->getStrategy(),
+    };
+    for (const std::string& line : lines) {
+        drawLabel(window, line, area.left, y, 1.6f, sf::Color::White);
+        y += 18.f;
+    }
+    y += 6.f;
+    drawLabel(window, info.line1, area.left, y, 1.6f, sf::Color(255, 180, 100));
+    drawLabel(window, info.line2, area.left, y + 18.f, 1.6f, sf::Color(255, 180, 100));
+    y += 44.f;
+    drawLabel(window, affordable ? "CLICK, THEN A GREEN CELL" : "NOT ENOUGH GOLD", area.left, y,
+              1.6f, affordable ? label : sf::Color(200, 80, 80));
+}
+
+void Hud::drawTowerDetails(sf::RenderWindow& window, const Tower& tower, sf::FloatRect area) const {
+    const float left = area.left;
+    const float fullW = area.width;
+    const sf::Color label(160, 175, 195);
+    std::string name = tower.getTypeName();
+    std::transform(name.begin(), name.end(), name.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    drawSectionTitle(window,
+                     name + " TOWER   LV " + std::to_string(tower.getLevel()) + "/" +
+                         std::to_string(tower.getMaxLevel()),
+                     left, area.top, fullW);
+    float y = area.top + 24.f;
+    drawLabel(window,
+              "RNG " + oneDecimal(tower.getRange()) + "  POW " + std::to_string(tower.getPower()) +
+                  "  FIRE " + oneDecimal(tower.getFireRate()),
+              left, y, 1.6f, sf::Color::White);
+    y += 20.f;
+
+    // Assignment 3, Part 1: which critter the tower shoots (Strategy pattern).
+    drawLabel(window, "TARGET", left, y + 9.f, 1.6f, label);
+    targetingBtn = makeRect(left + 66.f, y, fullW - 66.f, 30.f);
+    drawButton(window, targetingBtn, targetingName, sf::Color(40, 100, 120), false, 1.6f);
+    y += 38.f;
+
+    // Assignment 3, Part 3: special effects added as decorators. A bought
+    // effect is greyed out; its price is shown under each button.
+    const float thirdW = (fullW - 16.f) / 3.f;
+    const char* tags[] = {"SPLASH", "BURN", "FREEZE"};
+    const sf::Color colors[] = {sf::Color(150, 75, 20), sf::Color(170, 55, 40),
+                                sf::Color(40, 110, 160)};
+    sf::FloatRect* buttons[] = {&splashBtn, &burningBtn, &freezingBtn};
+    for (int i = 0; i < 3; ++i) {
+        const float bx = left + static_cast<float>(i) * (thirdW + 8.f);
+        *buttons[i] = makeRect(bx, y, thirdW, 30.f);
+        const bool owned = tower.hasEffect(tags[i]);
+        const int price = effectPrice(tags[i]);
+        const bool affordable = gold >= price;
+        drawButton(window, *buttons[i], tags[i],
+                   owned ? sf::Color(55, 62, 72)
+                         : (affordable ? colors[i] : sf::Color(70, 60, 60)),
+                   false, 1.6f);
+        const std::string under = owned ? "OWNED" : ("$" + std::to_string(price));
+        drawLabel(window, under,
+                  bx + (thirdW - static_cast<float>(under.size()) * 8.4f) * 0.5f, y + 34.f, 1.4f,
+                  owned ? sf::Color(120, 200, 120)
+                        : (affordable ? sf::Color(255, 210, 70) : sf::Color(200, 80, 80)));
+    }
+    y += 54.f;
+
+    const float halfW = (fullW - 8.f) * 0.5f;
+    const bool canUp = tower.canUpgrade();
+    upgradeBtn = makeRect(left, y, halfW, 32.f);
+    drawButton(window, upgradeBtn,
+               canUp ? ("UPGRADE $" + std::to_string(tower.getUpgradeCost())) : "MAX LEVEL",
+               canUp ? sf::Color(50, 120, 80) : sf::Color(60, 65, 75), false, 1.6f);
+    sellBtn = makeRect(left + halfW + 8.f, y, halfW, 32.f);
+    drawButton(window, sellBtn, "SELL +$" + std::to_string(tower.getRefundValue()),
+               sf::Color(140, 55, 55), false, 1.6f);
 }
 
 std::string Hud::handlePlayClick(sf::Vector2f pos, const Tower* selected) {
-    if (contains(shopDirect, pos)) {
-        shopSelection = (shopSelection == ShopSelection::Direct)
-                            ? ShopSelection::None
-                            : ShopSelection::Direct;
-        return "buy_direct";
-    }
-    if (contains(shopArea, pos)) {
-        shopSelection = (shopSelection == ShopSelection::Area)
-                            ? ShopSelection::None
-                            : ShopSelection::Area;
-        return "buy_area";
-    }
-    if (contains(shopSlow, pos)) {
-        shopSelection = (shopSelection == ShopSelection::Slow)
-                            ? ShopSelection::None
-                            : ShopSelection::Slow;
-        return "buy_slow";
+    if (contains(shopListArea, pos)) {
+        for (const auto& row : shopRows) {
+            if (!contains(row.second, pos)) {
+                continue;
+            }
+            // Only towers the player can afford can be bought.
+            if (row.first != shopSelection && gold < priceOf(row.first)) {
+                return "none";
+            }
+            shopSelection = (shopSelection == row.first) ? ShopSelection::None : row.first;
+            std::string name = shopItem(row.first).name;
+            std::transform(name.begin(), name.end(), name.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return "buy_" + name;
+        }
+        return "none";
     }
     if (selected != nullptr && contains(upgradeBtn, pos)) {
         return "upgrade";
